@@ -35,6 +35,12 @@ export function apply(state, action, input) {
     return `${run.id} departed with ${load(state, run)} parcels.`;
   }
   const item = get(state.shipments, input.id, 'shipment');
+  if (action === 'pick') {
+    requireThat(status(state, item) === 'Waiting', 'Choose a shipment waiting for allocation.');
+    state.pick = item.id;
+    return `${item.id} selected for loading.`;
+  }
+
   if (action === 'remove') {
     requireThat(status(state, item) === 'Allocated', 'Only a pending allocation can be removed.');
     item.run = '';
@@ -59,38 +65,34 @@ export function apply(state, action, input) {
   return `${item.id} allocated to ${run.id}.`;
 }
 export function view(state) {
-  const queue = state.shipments.filter(row => state.filter === 'All' || status(state, row) === state.filter)
-    .sort((a, b) => a.deadline.localeCompare(b.deadline));
-  const waiting = state.shipments.filter(row => status(state, row) === 'Waiting').sort((a, b) => a.deadline.localeCompare(b.deadline));
-  const openRuns = state.runs.filter(run => !run.manifest);
-  return { facts: [['Waiting shipments', waiting.length], ['Earliest waiting cutoff', waiting[0]?.deadline ?? 'Clear'],
-      ['Open runs', openRuns.length]],
-    panels: [
-      { title: 'Outbound queue', hint: 'Sorted by shipment cutoff. Holds stay visible until released.',
-        content: form('filter', [select('filter', 'Queue status', filters.map(value => [value, value]), state.filter)], 'Apply filter') +
-          table(['Shipment', 'Zone / cutoff', 'Parcels', 'Status'], queue.map(row => [
-            cell(row.id), `${cell(row.zone)}<small>${cell(row.deadline)}</small>`, row.parcels,
-            `${badge(status(state, row))}<small>${cell(row.run || row.hold)}</small>`,
-          ])) +
-          form('assign', [
-            select('id', 'Waiting shipment', waiting.map(row => [row.id, `${row.id} · ${row.zone}`])),
-            select('run', 'Carrier run', openRuns.map(run => [run.id, `${run.id} · ${run.zone}`])),
-          ], 'Allocate shipment') },
-      { title: 'Carrier runs', hint: 'Departure freezes the manifest.',
-        content: state.runs.map(run => `<section class="dock-run"><h3>${cell(run.carrier)} <small>${cell(run.id)}</small></h3>
-          <p>${cell(run.zone)} · ${cell(run.time)} · ${load(state, run)}/${run.capacity} parcels</p><p>${run.manifest ? badge('Departed') : badge((run.capacity - load(state, run)) + ' capacity left')}</p>
-          <div class="toolbar">${run.manifest ? '' : button('depart', 'Mark departed', run.id, 'primary')} ${button('export', 'Manifest CSV', run.id)}</div>
-          ${assigned(state, run).map(row => `<p>${cell(row.id)} · ${row.parcels} parcels ${run.manifest ? '' : button('remove', 'Remove allocation', row.id)}</p>`).join('')}</section>`).join('') },
-      { title: 'Shipment exceptions', wide: true,
-        content: form('hold', [
-          select('id', 'Shipment to hold', waiting.map(row => [row.id, row.id])),
-          field('reason', 'Hold reason'),
-        ], 'Hold shipment') + table(['Shipment', 'Reason', 'Action'], state.shipments.filter(row => row.hold).map(row => [
-          cell(row.id), cell(row.hold), button('release', 'Release hold', row.id),
-        ]), 'No shipments are on hold.') },
-    ],
-  };
+  const waiting=state.shipments.filter(row=>status(state,row)==='Waiting').sort((a,b)=>a.deadline.localeCompare(b.deadline));
+  const openRuns=state.runs.filter(run=>!run.manifest);
+  const queue=state.shipments.filter(row=>state.filter==='All'||status(state,row)===state.filter).sort((a,b)=>a.deadline.localeCompare(b.deadline));
+  return `<header class="dock-heading"><div><h1>Outbound loading board</h1><p>Assign parcels by zone, then freeze each manifest at departure.</p></div>
+    <p class="cutoff">Earliest waiting cutoff <strong>${waiting[0]?.deadline??'Clear'}</strong></p></header>
+    <section class="run-board" aria-label="Carrier loading bays">${state.runs.map(run=>{
+      const used=load(state,run);
+      return `<article class="dock-run"><header><div><small>${cell(run.id)} · ${cell(run.zone)}</small><h2>${cell(run.carrier)}</h2></div><time>${cell(run.time)}</time></header>
+        <div class="capacity"><div><strong>${used} / ${run.capacity} parcels</strong><span>${run.manifest?'Departed':(run.capacity-used)+' spaces left'}</span></div>
+          <meter min="0" max="${run.capacity}" value="${used}" aria-label="${cell(run.carrier)} parcels loaded">${used} of ${run.capacity}</meter></div>
+        <ul class="manifest-lines">${assigned(state,run).map(row=>`<li><b>${cell(row.id)}</b><span>${row.parcels} parcels</span>
+          ${run.manifest?'<span>Shipped</span>':button('remove','Remove allocation',row.id)}</li>`).join('')||'<li>Waiting for allocation</li>'}</ul>
+        <div class="run-tools">${run.manifest?badge('Departed'):button('depart','Mark departed',run.id,'primary')}
+          ${button('export','Manifest CSV',run.id)}</div></article>`;
+    }).join('')}</section>
+    <section id="shipment-pool" class="shipment-pool"><header><h2>Outbound queue</h2>
+      ${form('filter',[select('filter','Queue status',filters.map(value=>[value,value]),state.filter)],'Apply filter')}</header>
+      ${table(['Shipment','Zone','Cutoff','Parcels','Status','Action'],queue.map(row=>[cell(row.id),cell(row.zone),cell(row.deadline),row.parcels,
+        `${badge(status(state,row))}<small>${cell(row.run||row.hold)}</small>`,
+        status(state,row)==='Waiting'?button('pick','Use shipment',row.id):status(state,row)==='Held'?button('release','Release hold',row.id):'']))}
+      <div class="dock-actions"><section><h3>Allocate to a carrier</h3>${form('assign',[
+        select('id','Waiting shipment',waiting.map(row=>[row.id,`${row.id} · ${row.zone}`]),waiting.some(row=>row.id===state.pick)?state.pick:undefined),
+        select('run','Carrier run',openRuns.map(run=>[run.id,`${run.id} · ${run.zone}`])),
+      ],'Allocate shipment')}</section><section><h3>Set a hold</h3>${form('hold',[
+        select('id','Shipment to hold',waiting.map(row=>[row.id,row.id])),field('reason','Hold reason'),
+      ],'Hold shipment')}</section></div></section>`;
 }
+
 export function exportRows(state, input) {
   const run = get(state.runs, input.id, 'run');
   return { name: `${run.id}-manifest`, rows: [['Run', 'Carrier', 'Zone', 'Departure', 'Manifest state'],

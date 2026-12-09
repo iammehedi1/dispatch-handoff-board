@@ -28,15 +28,7 @@ function announce(message, tone = 'notice') {
 }
 
 function draw() {
-  const view = project.view(state);
-  document.querySelector('#facts').innerHTML = (view.facts ?? []).map(([label, value]) =>
-    `<div><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join('');
-  main.innerHTML = view.panels.map((panel, index) =>
-    `<section class="panel ${panel.wide ? 'wide' : ''}" aria-labelledby="panel-${index}">
-       <header><h2 id="panel-${index}">${escape(panel.title)}</h2>
-       ${panel.hint ? `<p>${escape(panel.hint)}</p>` : ''}</header>
-       ${panel.content}
-     </section>`).join('');
+  main.innerHTML = project.view(state);
 }
 
 function perform(action, values, source) {
@@ -61,7 +53,8 @@ function perform(action, values, source) {
     draw();
     const target = [...main.querySelectorAll('[data-action]')].find(element =>
       element.tagName === source.tagName && element.dataset.action === action && element.dataset.id === source.dataset.id);
-    if (target) (target.matches('form') ? target.querySelector('button') : target).focus({ preventScroll: true });
+    if (action === 'pick') main.querySelector('select[name=run]').focus();
+    else if (target) (target.matches('form') ? target.querySelector('button') : target).focus({ preventScroll: true });
     else feedback.focus({ preventScroll: true });
     announce(message);
   } catch (error) {
