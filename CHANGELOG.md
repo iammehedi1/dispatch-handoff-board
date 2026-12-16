@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.1 - 2026-12-17
 
 - Departed run boards render the frozen manifest snapshot rather than the live shipments, so a later shipment change cannot alter the displayed parcels; load and CSV were already frozen.
 - All state-derived values rendered by the board view are HTML-escaped, including cutoff times, parcel counts and capacities.
