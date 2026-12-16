@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { apply, exportRows, load, runsBeforeCutoff, seed, status, view } from './project.mjs';
+import { apply, exportRows, isState, load, runsBeforeCutoff, seed, status, view } from './project.mjs';
 import { prng } from './prng.mjs';
 
 test('assignments honor capacity, zone and eligibility', () => {
@@ -43,6 +43,49 @@ test('removal before departure and immutable manifest afterward', () => {
   state.shipments[1].parcels = 99; // the frozen manifest keeps what actually left
   assert.equal(load(state, state.runs[0]), 4);
   assert.equal(status(state, state.shipments[1]), 'Departed');
+});
+
+test('a departed manifest keeps its displayed lines frozen when a shipment changes', () => {
+  const state = seed();
+  apply(state, 'assign', { id: 'SH-102', run: 'RUN-11' });
+  apply(state, 'depart', { id: 'RUN-11' });
+  state.shipments[1].parcels = 99;
+  const html = view(state);
+  assert.ok(html.includes('<b>SH-102</b><span>4 parcels</span>'));
+  assert.ok(!html.includes('99 parcels'));
+});
+
+test('the board view escapes state-derived text, counts and attributes', () => {
+  const state = seed();
+  const payload = '<img src=x onerror=alert(1)>';
+  for (const run of state.runs) {
+    run.id = payload;
+    run.carrier = payload;
+    run.zone = payload;
+    run.time = payload;
+    run.capacity = payload;
+  }
+  for (const item of state.shipments) {
+    item.id = payload;
+    item.zone = payload;
+    item.deadline = payload;
+    item.parcels = payload;
+    item.run = '';
+    item.hold = '';
+  }
+  const html = view(state);
+  assert.ok(html.includes('&lt;img src=x onerror=alert(1)&gt;'));
+  assert.ok(!html.includes('<img'));
+});
+
+test('saved-state validation rejects malformed records and missing run references', () => {
+  const state = seed();
+  assert.equal(isState(state), true);
+  assert.equal(isState(null), false);
+  assert.equal(isState({ ...state, filter: undefined }), false);
+  assert.equal(isState({ ...state, runs: [{ ...state.runs[0], capacity: '8' }] }), false);
+  assert.equal(isState({ ...state, shipments: [{ ...state.shipments[0], deadline: '9:00' }] }), false);
+  assert.equal(isState({ ...state, shipments: [{ ...state.shipments[0], run: 'RUN-99' }] }), false);
 });
 
 test('an empty run cannot depart', () => {

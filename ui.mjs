@@ -11,8 +11,9 @@ export function requireThat(condition, message) {
 }
 
 export function whole(value, label, min = 1, max = 99999) {
-  const parsed = Number(value);
-  requireThat(String(value ?? '').trim() && Number.isSafeInteger(parsed) && parsed >= min && parsed <= max,
+  const text = String(value ?? '').trim();
+  const parsed = Number(text);
+  requireThat(/^\d+$/.test(text) && Number.isSafeInteger(parsed) && parsed >= min && parsed <= max,
     `${label} must be a whole number from ${min} to ${max}.`);
   return parsed;
 }
@@ -28,7 +29,7 @@ export function cents(value, label, min = 1) {
 
 export function requiredText(value, label, max = 140) {
   const text = String(value ?? '').trim();
-  requireThat(text.length > 0 && text.length <= max, `Enter ${label.toLowerCase()} (up to ${max} characters).`);
+  requireThat(text.length > 0 && Array.from(text).length <= max, `Enter ${label.toLowerCase()} (up to ${max} characters).`);
   return text;
 }
 

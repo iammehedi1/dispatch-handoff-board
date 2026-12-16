@@ -10,14 +10,16 @@ if (location.hostname === 'iammehedi1.github.io') {
 const main = document.querySelector('#workspace');
 const feedback = document.querySelector('#feedback');
 const storageKey = 'demo:' + project.slug + ':v1';
+const unreadable = 'Saved demo data could not be read. The example data has been loaded.';
 let state = readState();
 
 function readState() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
-    if (saved && saved.version === 1) return saved.data;
+    if (saved && saved.version === 1 && project.isState(saved.data)) return saved.data;
+    if (saved && saved.version === 1) announce(unreadable, 'error');
   } catch {
-    announce('Saved demo data could not be read. The example data has been loaded.', 'error');
+    announce(unreadable, 'error');
   }
   return project.seed();
 }
@@ -95,7 +97,7 @@ main.addEventListener('submit', event => {
   perform(source.dataset.action, { id: source.dataset.id, ...Object.fromEntries(new FormData(source)) }, source);
 });
 document.querySelector('#reset-demo')?.addEventListener('click', () => {
-  localStorage.removeItem(storageKey);
+  try { localStorage.removeItem(storageKey); } catch {}
   state = project.seed();
   draw();
   announce('Demo data reset to the original synthetic records.');

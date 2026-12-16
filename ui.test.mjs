@@ -30,10 +30,25 @@ test('whole accepts only safe integers inside the range', () => {
   assert.equal(whole('0', 'Qty', 0), 0);
 });
 
+test('whole accepts only decimal digit strings', () => {
+  assert.equal(whole(' 3 ', 'Qty'), 3);
+  for (const bad of ['1e2', '0x10', '0b10', '0o10', '1.0', '+3']) {
+    assert.throws(() => whole(bad, 'Qty'), /whole number/, bad);
+  }
+  assert.throws(() => whole('-0', 'Qty', 0), /whole number/);
+  assert.throws(() => whole(false, 'Qty', 0), /whole number/);
+  assert.equal(whole('0', 'Qty', 0), 0);
+});
+
 test('requiredText trims and enforces length', () => {
   assert.equal(requiredText('  Ana  ', 'Name'), 'Ana');
   assert.throws(() => requiredText('   ', 'Name'), /Enter name/);
   assert.throws(() => requiredText('x'.repeat(141), 'Name'), /140/);
+});
+
+test('requiredText counts Unicode characters rather than UTF-16 code units', () => {
+  assert.equal(requiredText('😀'.repeat(100), 'Reason', 100), '😀'.repeat(100));
+  assert.throws(() => requiredText('😀'.repeat(101), 'Reason', 100), /100/);
 });
 
 test('csv quotes every field, doubles quotes and neutralises spreadsheet formulas', () => {

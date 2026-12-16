@@ -13,6 +13,23 @@ export function seed() {
     { id: 'SH-104', zone: 'Harbor', deadline: '16:15', parcels: 5, run: '', hold: '' },
   ] };
 }
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const isCount = value => Number.isSafeInteger(value) && value >= 0;
+const isTime = value => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+export function isState(state) {
+  return isRecord(state) && typeof state.filter === 'string'
+    && Array.isArray(state.runs) && Array.isArray(state.shipments)
+    && state.runs.every(run => isRecord(run)
+      && typeof run.id === 'string' && typeof run.carrier === 'string'
+      && typeof run.zone === 'string' && isTime(run.time)
+      && isCount(run.capacity)
+      && (run.manifest === null || (Array.isArray(run.manifest) && run.manifest.every(row => isRecord(row) && isCount(row.parcels)))))
+    && state.shipments.every(item => isRecord(item)
+      && typeof item.id === 'string' && typeof item.zone === 'string'
+      && isTime(item.deadline) && isCount(item.parcels)
+      && typeof item.run === 'string' && typeof item.hold === 'string')
+    && state.shipments.every(item => !item.run || state.runs.some(run => run.id === item.run));
+}
 const assigned = (state, run) => state.shipments.filter(row => row.run === run.id);
 export const load = (state, run) => (run.manifest ?? assigned(state, run)).reduce((sum, row) => sum + row.parcels, 0);
 // Open runs in the shipment's zone that leave no later than its cutoff (HH:MM compares as text).
@@ -74,20 +91,21 @@ export function view(state) {
   const openRuns=state.runs.filter(run=>!run.manifest);
   const queue=state.shipments.filter(row=>state.filter==='All'||status(state,row)===state.filter).sort((a,b)=>a.deadline.localeCompare(b.deadline));
   return `<header class="dock-heading"><div><h1>Outbound loading board</h1><p>Assign parcels by zone, then freeze each manifest at departure.</p></div>
-    <p class="cutoff">Earliest waiting cutoff <strong>${waiting[0]?.deadline??'Clear'}</strong></p></header>
+    <p class="cutoff">Earliest waiting cutoff <strong>${cell(waiting[0]?.deadline ?? 'Clear')}</strong></p></header>
     <section class="run-board" aria-label="Carrier loading bays">${state.runs.map(run=>{
       const used=load(state,run);
+      const rows=run.manifest??assigned(state,run);
       return `<article class="dock-run"><header><div><small>${cell(run.id)} · ${cell(run.zone)}</small><h2>${cell(run.carrier)}</h2></div><time>${cell(run.time)}</time></header>
-        <div class="capacity"><div><strong>${used} / ${run.capacity} parcels</strong><span>${run.manifest?'Departed':(run.capacity-used)+' spaces left'}</span></div>
-          <meter min="0" max="${run.capacity}" value="${used}" aria-label="${cell(run.carrier)} parcels loaded">${used} of ${run.capacity}</meter></div>
-        <ul class="manifest-lines">${assigned(state,run).map(row=>`<li><b>${cell(row.id)}</b><span>${row.parcels} parcels</span>
+        <div class="capacity"><div><strong>${cell(used)} / ${cell(run.capacity)} parcels</strong><span>${run.manifest?'Departed':cell(run.capacity-used)+' spaces left'}</span></div>
+          <meter min="0" max="${cell(run.capacity)}" value="${cell(used)}" aria-label="${cell(run.carrier)} parcels loaded">${cell(used)} of ${cell(run.capacity)}</meter></div>
+        <ul class="manifest-lines">${rows.map(row=>`<li><b>${cell(row.id)}</b><span>${cell(row.parcels)} parcels</span>
           ${run.manifest?'<span>Shipped</span>':button('remove','Remove allocation',row.id)}</li>`).join('')||'<li>Waiting for allocation</li>'}</ul>
         <div class="run-tools">${run.manifest?badge('Departed'):button('depart','Mark departed',run.id,'primary')}
           ${button('export','Manifest CSV',run.id)}</div></article>`;
     }).join('')}</section>
     <section id="shipment-pool" class="shipment-pool"><header><h2>Outbound queue</h2>
       ${form('filter',[select('filter','Queue status',filters.map(value=>[value,value]),state.filter)],'Apply filter')}</header>
-      ${table(['Shipment','Zone','Cutoff','Parcels','Status','Action'],queue.map(row=>[cell(row.id),cell(row.zone),cell(row.deadline),row.parcels,
+      ${table(['Shipment','Zone','Cutoff','Parcels','Status','Action'],queue.map(row=>[cell(row.id),cell(row.zone),cell(row.deadline),cell(row.parcels),
         `${badge(status(state,row))}<small>${cell(row.run||row.hold)}</small>${status(state,row)==='Waiting'&&!runsBeforeCutoff(state,row).length?'<small class="late">No open run leaves before this cutoff</small>':''}`,
         status(state,row)==='Waiting'?button('pick','Use shipment',row.id):status(state,row)==='Held'?button('release','Release hold',row.id):'']))}
       <div class="dock-actions"><section><h3>Allocate to a carrier</h3>${form('assign',[
