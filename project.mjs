@@ -4,17 +4,20 @@ export const slug = 'dispatch-handoff-board';
 const filters = ['All', 'Waiting', 'Allocated', 'Held', 'Departed'];
 export function seed() {
   return { filter: 'All', runs: [
-    { id: 'RUN-11', carrier: 'Slate Local', zone: 'Central', capacity: 8, time: '15:00', manifest: null },
-    { id: 'RUN-12', carrier: 'Bay Parcel', zone: 'Harbor', capacity: 12, time: '15:45', manifest: null },
+    { id: 'RUN-11', carrier: 'Slate Local', zone: 'Central', capacity: 8, time: '14:15', manifest: null },
+    { id: 'RUN-12', carrier: 'Bay Parcel', zone: 'Harbor', capacity: 12, time: '15:15', manifest: null },
   ], shipments: [
     { id: 'SH-101', zone: 'Central', deadline: '14:30', parcels: 6, run: '', hold: '' },
     { id: 'SH-102', zone: 'Central', deadline: '16:00', parcels: 4, run: '', hold: '' },
-    { id: 'SH-103', zone: 'Harbor', deadline: '15:30', parcels: 3, run: '', hold: '' },
+    { id: 'SH-103', zone: 'Harbor', deadline: '15:00', parcels: 3, run: '', hold: '' },
     { id: 'SH-104', zone: 'Harbor', deadline: '16:15', parcels: 5, run: '', hold: '' },
   ] };
 }
 const assigned = (state, run) => state.shipments.filter(row => row.run === run.id);
 export const load = (state, run) => (run.manifest ?? assigned(state, run)).reduce((sum, row) => sum + row.parcels, 0);
+// Open runs in the shipment's zone that leave no later than its cutoff (HH:MM compares as text).
+export const runsBeforeCutoff = (state, item) => state.runs.filter(run => !run.manifest && run.zone === item.zone && run.time <= item.deadline);
+
 export function status(state, item) {
   if (item.hold) return 'Held';
   if (!item.run) return 'Waiting';
@@ -32,7 +35,8 @@ export function apply(state, action, input) {
     const items = assigned(state, run);
     requireThat(items.length, 'Allocate at least one shipment before departing.');
     run.manifest = structuredClone(items);
-    return `${run.id} departed with ${load(state, run)} parcels.`;
+    const parcels = load(state, run);
+    return `${run.id} departed with ${parcels} ${parcels === 1 ? 'parcel' : 'parcels'}.`;
   }
   const item = get(state.shipments, input.id, 'shipment');
   if (action === 'pick') {
@@ -60,6 +64,7 @@ export function apply(state, action, input) {
   const run = get(state.runs, input.run, 'carrier run');
   requireThat(!run.manifest, 'This run has already departed.');
   requireThat(run.zone === item.zone, 'The carrier run serves a different zone.');
+  requireThat(run.time <= item.deadline, `${run.id} leaves at ${run.time}, after ${item.id}'s ${item.deadline} cutoff.`);
   requireThat(load(state, run) + item.parcels <= run.capacity, 'This shipment exceeds the run’s remaining capacity.');
   item.run = run.id;
   return `${item.id} allocated to ${run.id}.`;
@@ -83,7 +88,7 @@ export function view(state) {
     <section id="shipment-pool" class="shipment-pool"><header><h2>Outbound queue</h2>
       ${form('filter',[select('filter','Queue status',filters.map(value=>[value,value]),state.filter)],'Apply filter')}</header>
       ${table(['Shipment','Zone','Cutoff','Parcels','Status','Action'],queue.map(row=>[cell(row.id),cell(row.zone),cell(row.deadline),row.parcels,
-        `${badge(status(state,row))}<small>${cell(row.run||row.hold)}</small>`,
+        `${badge(status(state,row))}<small>${cell(row.run||row.hold)}</small>${status(state,row)==='Waiting'&&!runsBeforeCutoff(state,row).length?'<small class="late">No open run leaves before this cutoff</small>':''}`,
         status(state,row)==='Waiting'?button('pick','Use shipment',row.id):status(state,row)==='Held'?button('release','Release hold',row.id):'']))}
       <div class="dock-actions"><section><h3>Allocate to a carrier</h3>${form('assign',[
         select('id','Waiting shipment',waiting.map(row=>[row.id,`${row.id} · ${row.zone}`]),waiting.some(row=>row.id===state.pick)?state.pick:undefined),
